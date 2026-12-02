@@ -582,6 +582,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_campus_member: { Args: { _user_id: string }; Returns: boolean }
       is_project_participant: {
         Args: { _project_id: string; _user_id: string }
         Returns: boolean
