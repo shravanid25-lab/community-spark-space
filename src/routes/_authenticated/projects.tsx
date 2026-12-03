@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, useProfile, useIsAdmin } from "@/components/app-shell";
 import { blockProfanity } from "@/lib/profanity";
 import { aiModerate, aiOk } from "@/lib/moderation";
+import { canDeleteChatMessage } from "@/lib/chat-permissions";
 import { useAvatarUrl } from "@/lib/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -803,6 +804,13 @@ function ProjectChat({
           qc.invalidateQueries({ queryKey: ["project", projectId, "messages"] });
         },
       )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "project_messages" },
+        () => {
+          qc.invalidateQueries({ queryKey: ["project", projectId, "messages"] });
+        },
+      )
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
@@ -831,6 +839,20 @@ function ProjectChat({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const deleteMessage = useMutation({
+    mutationFn: async (messageId: string) => {
+      if (!currentUserId) throw new Error("Not signed in");
+      const { error } = await supabase
+        .from("project_messages")
+        .delete()
+        .eq("id", messageId)
+        .eq("sender_id", currentUserId);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["project", projectId, "messages"] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   return (
     <div className="flex flex-col h-[420px] border border-border rounded-lg overflow-hidden">
       <div className="px-3 py-2 text-xs bg-amber-50 text-amber-800 border-b border-amber-200">
@@ -846,7 +868,7 @@ function ProjectChat({
           const mine = m.sender_id === currentUserId;
           const name = namesQ.data?.get(m.sender_id) ?? "Student";
           return (
-            <div key={m.id} className={"flex " + (mine ? "justify-end" : "justify-start")}>
+            <div key={m.id} className={"flex items-center gap-1 " + (mine ? "justify-end" : "justify-start")}>
               <div
                 className={
                   "max-w-[75%] rounded-2xl px-3 py-2 text-sm " +
@@ -858,6 +880,20 @@ function ProjectChat({
                 ) : null}
                 <div className="whitespace-pre-wrap break-words">{m.body}</div>
               </div>
+              {canDeleteChatMessage(m.sender_id, currentUserId) ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label="Delete message"
+                  title="Delete message"
+                  disabled={deleteMessage.isPending && deleteMessage.variables === m.id}
+                  onClick={() => deleteMessage.mutate(m.id)}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              ) : null}
             </div>
           );
         })}

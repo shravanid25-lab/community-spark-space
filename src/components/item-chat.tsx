@@ -4,10 +4,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { useProfile } from "@/components/app-shell";
 import { blockProfanity } from "@/lib/profanity";
 import { aiModerate, aiOk } from "@/lib/moderation";
+import { canDeleteChatMessage } from "@/lib/chat-permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { MessageCircle, ShieldAlert, ArrowLeft, Send } from "lucide-react";
+import { MessageCircle, ShieldAlert, ArrowLeft, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 
@@ -75,6 +76,20 @@ export function ItemChatButton({ itemType, itemId, ownerId, itemTitle, label }: 
         sender_id: uid,
         body,
       });
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const deleteMessage = useMutation({
+    mutationFn: async (messageId: string) => {
+      if (!uid) throw new Error("Not signed in");
+      const { error } = await supabase
+        .from("item_messages")
+        .delete()
+        .eq("id", messageId)
+        .eq("sender_id", uid);
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
@@ -161,7 +176,7 @@ export function ItemChatButton({ itemType, itemId, ownerId, itemTitle, label }: 
                 thread.map((m) => {
                   const mine = m.sender_id === uid;
                   return (
-                    <div key={m.id} className={"flex " + (mine ? "justify-end" : "justify-start")}>
+                    <div key={m.id} className={"flex items-center gap-1 " + (mine ? "justify-end" : "justify-start")}>
                       <div
                         className={
                           "max-w-[80%] rounded-2xl px-3 py-2 text-sm break-words " +
@@ -171,6 +186,20 @@ export function ItemChatButton({ itemType, itemId, ownerId, itemTitle, label }: 
                         {m.body}
                         <div className="text-[10px] opacity-70 mt-1">{format(new Date(m.created_at), "MMM d, h:mm a")}</div>
                       </div>
+                      {canDeleteChatMessage(m.sender_id, uid) ? (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                          aria-label="Delete message"
+                          title="Delete message"
+                          disabled={deleteMessage.isPending && deleteMessage.variables === m.id}
+                          onClick={() => deleteMessage.mutate(m.id)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      ) : null}
                     </div>
                   );
                 })
